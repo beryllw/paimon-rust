@@ -189,13 +189,31 @@ impl FileSystemCatalog {
     }
 
     /// Check if a database exists.
+    ///
+    /// Object stores (S3/OSS) have no real directories — a "directory" is just a
+    /// key prefix with no object of its own — so `exists` on the database path
+    /// returns false even when the database has tables. Check via listing the
+    /// warehouse instead, which works on both real filesystems and object stores.
     async fn database_exists(&self, name: &str) -> Result<bool> {
-        self.file_io.exists(&self.database_path(name)).await
+        let target = format!("{name}{DB_SUFFIX}");
+        Ok(self
+            .list_directories(&self.warehouse)
+            .await?
+            .iter()
+            .any(|dir| dir == &target))
     }
 
     /// Check if a table exists.
+    ///
+    /// As with [`Self::database_exists`], the table path is a virtual directory on
+    /// object stores. Check for the first schema file (`schema/schema-0`, always
+    /// written at table creation) instead — a real object that `exists` resolves
+    /// correctly on both filesystems and object stores.
     async fn table_exists(&self, identifier: &Identifier) -> Result<bool> {
-        self.file_io.exists(&self.table_path(identifier)).await
+        let table_path = self.table_path(identifier);
+        self.file_io
+            .exists(&self.schema_file_path(&table_path, 0))
+            .await
     }
 }
 
